@@ -26,6 +26,14 @@ class WelcomeBanner(Static):
         # Use the same green color as the original UI (#10b981)
         banner_text = f"[bold #10b981]{DEEP_AGENTS_ASCII}[/bold #10b981]\n"
 
+        # Show active model if configured
+        if settings.model_name and settings.model_provider:
+            # Use cyan for local providers, blue for cloud
+            if settings.model_provider in ("ollama", "openai-compat"):
+                banner_text += f"[green]Model:[/green] [cyan]{settings.model_name}[/cyan] [dim]({settings.model_provider})[/dim]\n"
+            else:
+                banner_text += f"[green]Model:[/green] [blue]{settings.model_name}[/blue] [dim]({settings.model_provider})[/dim]\n"
+
         # Show LangSmith status if tracing is enabled
         langsmith_key = os.environ.get("LANGSMITH_API_KEY") or os.environ.get("LANGCHAIN_API_KEY")
         langsmith_tracing = os.environ.get("LANGSMITH_TRACING") or os.environ.get(

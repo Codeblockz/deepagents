@@ -30,6 +30,9 @@ dependencies = [
 deepagents = "deepagents_cli:cli_main"
 deepagents-cli = "deepagents_cli:cli_main"
 
+[project.optional-dependencies]
+ollama = ["langchain-ollama>=1.0.0"]
+
 [dependency-groups]
 test = [
     "pytest>=8.3.4",

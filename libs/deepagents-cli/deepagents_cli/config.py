@@ -160,7 +160,14 @@ class Settings:
 
     # Model configuration
     model_name: str | None = None  # Currently active model name
-    model_provider: str | None = None  # Provider (openai, anthropic, google)
+    model_provider: str | None = None  # Provider (openai, anthropic, google, ollama, openai-compat)
+
+    # Local model configuration
+    ollama_base_url: str | None = None  # Ollama server URL
+    ollama_model: str | None = None  # Default Ollama model
+    openai_compat_base_url: str | None = None  # OpenAI-compatible endpoint URL
+    openai_compat_model: str | None = None  # Default model for OpenAI-compatible endpoint
+    openai_compat_api_key: str | None = None  # Optional API key for authenticated endpoints
 
     # Project information
     project_root: Path | None = None
@@ -189,6 +196,13 @@ class Settings:
         deepagents_langchain_project = os.environ.get("DEEPAGENTS_LANGSMITH_PROJECT")
         user_langchain_project = _original_langsmith_project  # Use saved original!
 
+        # Detect local model configuration
+        ollama_base_url = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
+        ollama_model = os.environ.get("OLLAMA_MODEL")
+        openai_compat_base_url = os.environ.get("OPENAI_COMPAT_BASE_URL")
+        openai_compat_model = os.environ.get("OPENAI_COMPAT_MODEL")
+        openai_compat_api_key = os.environ.get("OPENAI_COMPAT_API_KEY")
+
         # Detect project
         project_root = _find_project_root(start_path)
 
@@ -199,6 +213,11 @@ class Settings:
             tavily_api_key=tavily_key,
             deepagents_langchain_project=deepagents_langchain_project,
             user_langchain_project=user_langchain_project,
+            ollama_base_url=ollama_base_url,
+            ollama_model=ollama_model,
+            openai_compat_base_url=openai_compat_base_url,
+            openai_compat_model=openai_compat_model,
+            openai_compat_api_key=openai_compat_api_key,
             project_root=project_root,
         )
 
@@ -216,6 +235,16 @@ class Settings:
     def has_google(self) -> bool:
         """Check if Google API key is configured."""
         return self.google_api_key is not None
+
+    @property
+    def has_ollama(self) -> bool:
+        """Check if Ollama is configured (default model set)."""
+        return self.ollama_model is not None
+
+    @property
+    def has_openai_compat(self) -> bool:
+        """Check if OpenAI-compatible endpoint is configured (base URL and model set)."""
+        return self.openai_compat_base_url is not None and self.openai_compat_model is not None
 
     @property
     def has_tavily(self) -> bool:
@@ -407,8 +436,15 @@ def _detect_provider(model_name: str) -> str | None:
         model_name: Model name to detect provider from
 
     Returns:
-        Provider name (openai, anthropic, google) or None if can't detect
+        Provider name (openai, anthropic, google, ollama, openai-compat) or None if can't detect
     """
+    # Check for explicit prefixes first (local providers)
+    if model_name.startswith("ollama:"):
+        return "ollama"
+    if model_name.startswith("openai-compat:"):
+        return "openai-compat"
+
+    # Fallback to pattern matching for cloud providers
     model_lower = model_name.lower()
     if any(x in model_lower for x in ["gpt", "o1", "o3"]):
         return "openai"
@@ -445,10 +481,23 @@ def create_model(model_name_override: str | None = None) -> BaseChatModel:
             console.print("  - OpenAI: gpt-*, o1-*, o3-*")
             console.print("  - Anthropic: claude-*")
             console.print("  - Google: gemini-*")
+            console.print("  - Ollama: ollama:<model-name>  (e.g., ollama:llama3.2)")
+            console.print("  - OpenAI-compatible: openai-compat:<model-name>")
             sys.exit(1)
 
-        # Check if API key for detected provider is available
-        if provider == "openai" and not settings.has_openai:
+        # Check if API key for detected provider is available (skip for local providers)
+        if provider == "ollama":
+            pass  # No API key needed
+        elif provider == "openai-compat":
+            # Validate that base URL is configured
+            if not settings.openai_compat_base_url:
+                console.print(
+                    "[bold red]Error:[/bold red] openai-compat requires OPENAI_COMPAT_BASE_URL"
+                )
+                console.print("\nExample:")
+                console.print("  export OPENAI_COMPAT_BASE_URL=http://localhost:8080/v1")
+                sys.exit(1)
+        elif provider == "openai" and not settings.has_openai:
             console.print(
                 f"[bold red]Error:[/bold red] Model '{model_name_override}' requires OPENAI_API_KEY"
             )
@@ -475,12 +524,22 @@ def create_model(model_name_override: str | None = None) -> BaseChatModel:
     elif settings.has_google:
         provider = "google"
         model_name = os.environ.get("GOOGLE_MODEL", "gemini-3-pro-preview")
+    # Fallback to local providers if configured
+    elif settings.has_ollama:
+        provider = "ollama"
+        model_name = f"ollama:{settings.ollama_model}"
+    elif settings.has_openai_compat:
+        provider = "openai-compat"
+        model_name = f"openai-compat:{settings.openai_compat_model}"
     else:
-        console.print("[bold red]Error:[/bold red] No API key configured.")
+        console.print("[bold red]Error:[/bold red] No API key or local model configured.")
         console.print("\nPlease set one of the following environment variables:")
         console.print("  - OPENAI_API_KEY     (for OpenAI models like gpt-5-mini)")
         console.print("  - ANTHROPIC_API_KEY  (for Claude models)")
         console.print("  - GOOGLE_API_KEY     (for Google Gemini models)")
+        console.print("\nOr configure a local model:")
+        console.print("  - OLLAMA_MODEL       (e.g., llama3.2)")
+        console.print("  - OPENAI_COMPAT_BASE_URL + OPENAI_COMPAT_MODEL")
         console.print("\nExample:")
         console.print("  export OPENAI_API_KEY=your_api_key_here")
         console.print("\nOr add it to your .env file.")
@@ -510,3 +569,45 @@ def create_model(model_name_override: str | None = None) -> BaseChatModel:
             temperature=0,
             max_tokens=None,
         )
+    if provider == "ollama":
+        try:
+            from langchain_ollama import ChatOllama
+        except ImportError:
+            console.print("[bold red]Error:[/bold red] langchain-ollama not installed")
+            console.print("\nInstall Ollama support with:")
+            console.print("  pip install langchain-ollama")
+            sys.exit(1)
+
+        # Strip "ollama:" prefix to get actual model name
+        actual_model = model_name.removeprefix("ollama:")
+        if not actual_model:
+            console.print("[bold red]Error:[/bold red] No model name provided after 'ollama:' prefix")
+            console.print("\nUsage: --model ollama:<model-name>")
+            console.print("Example: --model ollama:llama3.2")
+            sys.exit(1)
+        return ChatOllama(
+            model=actual_model,
+            base_url=settings.ollama_base_url,
+        )
+    if provider == "openai-compat":
+        from langchain_openai import ChatOpenAI
+
+        # Strip "openai-compat:" prefix to get actual model name
+        actual_model = model_name.removeprefix("openai-compat:")
+        if not actual_model:
+            console.print(
+                "[bold red]Error:[/bold red] No model name provided after 'openai-compat:' prefix"
+            )
+            console.print("\nUsage: --model openai-compat:<model-name>")
+            console.print("Example: --model openai-compat:my-model")
+            sys.exit(1)
+        # Use configured API key or dummy value (most local servers don't validate)
+        api_key = settings.openai_compat_api_key or "not-needed"
+        return ChatOpenAI(
+            model=actual_model,
+            base_url=settings.openai_compat_base_url,
+            api_key=api_key,
+        )
+    # Should never reach here if _detect_provider is correct
+    console.print(f"[bold red]Error:[/bold red] Unknown provider: {provider}")
+    sys.exit(1)

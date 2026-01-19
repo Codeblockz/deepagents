@@ -89,6 +89,57 @@ The CLI auto-detects the provider from the model name and requires the correspon
 - **Anthropic**: See [Anthropic Models Documentation](https://docs.anthropic.com/en/docs/about-claude/models)
 - **Google**: See [Google Gemini Models Documentation](https://ai.google.dev/gemini-api/docs/models/gemini)
 
+### Local Models
+
+The CLI supports local models via Ollama and OpenAI-compatible endpoints (llama.cpp, vLLM, LM Studio, etc.):
+
+**Ollama:**
+
+```bash
+# Install Ollama support
+pip install 'deepagents-cli[ollama]'
+
+# Use Ollama models (prefix with "ollama:")
+deepagents --model ollama:llama3.2
+deepagents --model ollama:codellama
+deepagents --model ollama:mistral
+```
+
+**OpenAI-Compatible Endpoints:**
+
+```bash
+# Use any OpenAI-compatible API (prefix with "openai-compat:")
+deepagents --model openai-compat:my-model
+```
+
+**Environment Variables for Local Models:**
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `OLLAMA_BASE_URL` | Ollama server URL | `http://localhost:11434` |
+| `OLLAMA_MODEL` | Default model when using `--model ollama` | - |
+| `OPENAI_COMPAT_BASE_URL` | OpenAI-compatible endpoint URL | (required) |
+| `OPENAI_COMPAT_MODEL` | Default model for endpoint | - |
+| `OPENAI_COMPAT_API_KEY` | API key for authenticated endpoints | `not-needed` |
+
+**Example Setup:**
+
+```bash
+# For Ollama (running locally)
+export OLLAMA_BASE_URL="http://localhost:11434"
+deepagents --model ollama:llama3.2
+
+# For llama.cpp server
+export OPENAI_COMPAT_BASE_URL="http://localhost:8080/v1"
+deepagents --model openai-compat:my-model
+
+# For LM Studio
+export OPENAI_COMPAT_BASE_URL="http://localhost:1234/v1"
+deepagents --model openai-compat:local-model
+```
+
+Local models skip API key validation and are displayed in the welcome banner with their provider info.
+
 ## Built-in Tools
 
 The agent comes with the following built-in tools (always available without configuration):
